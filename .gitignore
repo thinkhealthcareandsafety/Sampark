@@ -12,3 +12,6 @@ data/
 public/ocr/
 out/
 out-artifact/
+
+.vercel
+.env*
