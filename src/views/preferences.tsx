@@ -151,10 +151,15 @@ export default function PreferencesPage() {
 
         <section className="tone-panel tone-emerald rounded-[18px] p-5 sm:p-6 animate-slide-up">
           <h2 className="mb-1 flex items-center gap-2 font-bold"><DatabaseBackup className="tone-text size-4" /> Your data</h2>
-          <div className={cn("mt-3 flex items-start gap-3 rounded-xl p-3 text-sm", mode === "cloud" ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-100" : "bg-sky-50 text-sky-900 dark:bg-sky-500/10 dark:text-sky-100")}>
-            {mode === "cloud" ? <Cloud className="mt-0.5 size-4 shrink-0" /> : <HardDrive className="mt-0.5 size-4 shrink-0" />}
+          <div className={cn("mt-3 flex items-start gap-3 rounded-xl p-3 text-sm", mode === "cloud" || mode === "account" ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-100" : "bg-sky-50 text-sky-900 dark:bg-sky-500/10 dark:text-sky-100")}>
+            {mode === "cloud" || mode === "account" ? <Cloud className="mt-0.5 size-4 shrink-0" /> : <HardDrive className="mt-0.5 size-4 shrink-0" />}
             <div>
-              {mode === "cloud" ? (
+              {mode === "account" ? (
+                <>
+                  <b>Backed up automatically.</b> Every lead, note and card photo is saved to your account in the cloud and synced to every phone or laptop you log in on. It also works offline; changes upload when you reconnect.
+                  {status.syncError && <span className="mt-1 block text-amber-300">{status.syncError}</span>}
+                </>
+              ) : mode === "cloud" ? (
                 <>
                   <b>Team cloud.</b> Leads sync live to everyone who opens this shared link{status.readOnly ? " — you currently have view-only access; ask the owner to make you an editor." : "."}
                 </>
@@ -163,7 +168,7 @@ export default function PreferencesPage() {
                   <b>Saved on this device.</b> Everything stays in this browser and works offline. To move leads to another phone or laptop, download a backup here and restore it there.
                 </>
               )}
-              <div className="mt-1 text-xs opacity-75">{leads.length} leads stored.</div>
+              <div className="mt-1 text-xs opacity-75">{leads.length} leads stored{mode === "account" && status.lastSyncAt ? ` · last backup ${new Date(status.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}{mode === "account" && (status.pending ?? 0) > 0 ? ` · ${status.pending} waiting to upload` : ""}.</div>
             </div>
           </div>
 

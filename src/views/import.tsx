@@ -13,6 +13,16 @@ import { suggestInterests } from "@/lib/smart";
 import { useRouter } from "@/components/router";
 import { useAutoEmail, useMailStatus } from "@/components/use-mailer";
 
+/** Interest picked for the whole list → interests that steer the suggested message (training / products / both). */
+type Interest = "auto" | "training" | "products" | "both";
+const INTEREST_OPTIONS: { id: Interest; label: string; interests?: string[] }[] = [
+  { id: "auto", label: "Not sure" },
+  { id: "training", label: "Training", interests: ["CPR Training", "First Aid Training", "AED Training"] },
+  { id: "products", label: "Products", interests: ["AED Devices", "First Aid Kits", "Safety Equipment"] },
+  { id: "both", label: "Both", interests: ["CPR Training", "First Aid Training", "AED Devices", "First Aid Kits"] },
+];
+const NEW_EVENT = "__new__";
+
 /** Demo guest list (5 guests) — same as public/demo-guest-list.csv. Dummy phone numbers and example.com emails. */
 const SAMPLE_CSV = `Name,Company,Designation,Mobile,Email,City,Event,Notes
 Anupkumar Patil,Sahyadri Industries Ltd,Admin & Safety Head,+91 90000 00001,anupkumar.patil@example.com,Pune,Security 360,Wants CPR training for 80 staff (2 batches)
@@ -31,6 +41,9 @@ export default function ImportPage() {
   const [paste, setPaste] = useState("");
   const [showPaste, setShowPaste] = useState(false);
   const [event, setEvent] = useState(settings.currentEvent);
+  const [addingEvent, setAddingEvent] = useState(false);
+  const [interest, setInterest] = useState<Interest>("auto");
+  const [note, setNote] = useState("");
   const [skipDup, setSkipDup] = useState(true);
   const [emailAll, setEmailAll] = useState(false);
   const { ready: mailReady } = useMailStatus();
@@ -83,8 +96,14 @@ export default function ImportPage() {
   const runImport = async () => {
     setBusy(true);
     try {
-      // Smart tagging: guess interests from company / designation when the sheet has none.
-      const withInterests = parsed.map((l) => (l.interests?.length ? l : { ...l, interests: suggestInterests(l) }));
+      // Interest chosen for the whole list wins; otherwise keep the sheet's, else guess from company / designation.
+      const chosen = INTEREST_OPTIONS.find((o) => o.id === interest)?.interests;
+      const extra = note.trim();
+      const withInterests = parsed.map((l) => ({
+        ...l,
+        interests: chosen ?? (l.interests?.length ? l.interests : suggestInterests(l)),
+        notes: extra ? [l.notes, extra].filter(Boolean).join("\n") : l.notes,
+      }));
       const res = await createLeads(withInterests, { source: "import", event: event.trim() || undefined, skipDuplicates: skipDup });
       setResult(res);
       setEmailResult(null);
@@ -245,9 +264,34 @@ export default function ImportPage() {
             </div>
 
             <div className="tone-panel tone-emerald space-y-4 rounded-[18px] p-5">
-              <Field label="Tag with event">
-                <input className="field" list="imp-events" value={event} onChange={(e) => setEvent(e.target.value)} placeholder="e.g. CII Safety Summit 2026" />
-                <datalist id="imp-events">{settings.events.map((e) => <option key={e} value={e} />)}</datalist>
+              <Field label="Event for this list">
+                {addingEvent ? (
+                  <div className="flex gap-2">
+                    <input className="field" autoFocus value={event} onChange={(e) => setEvent(e.target.value)} placeholder="New event name, e.g. CII Safety Summit 2026" />
+                    <Button variant="ghost" size="sm" onClick={() => { setAddingEvent(false); setEvent(settings.currentEvent); }}>Cancel</Button>
+                  </div>
+                ) : (
+                  <select className="field" value={event} onChange={(e) => { if (e.target.value === NEW_EVENT) { setAddingEvent(true); setEvent(""); } else setEvent(e.target.value); }}>
+                    <option value="">No event</option>
+                    {[...new Set([event, ...settings.events].filter(Boolean))].map((e) => <option key={e} value={e}>{e}</option>)}
+                    <option value={NEW_EVENT}>+ Add new event…</option>
+                  </select>
+                )}
+                <span className="mt-1 block text-xs text-slate-500">Used for every row that has no event of its own.</span>
+              </Field>
+              <div>
+                <span className="label">Interested in</span>
+                <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-2xl border border-white/[0.08] bg-black/30 p-1">
+                  {INTEREST_OPTIONS.map((o) => (
+                    <button key={o.id} type="button" onClick={() => setInterest(o.id)} className={cn("rounded-xl py-2 text-xs font-semibold transition", interest === o.id ? "brand-gradient text-white shadow" : "text-slate-400 hover:text-slate-200")}>
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="mt-1 block text-xs text-slate-500">{interest === "auto" ? "Guessed for each contact from company and designation." : `Applied to everyone in this list, so the ${interest === "both" ? "general" : interest} message is suggested.`}</span>
+              </div>
+              <Field label="Note for everyone (optional)">
+                <textarea className="field" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Met at stall 14, asked for a quotation" />
               </Field>
               <label className="flex items-center justify-between gap-3 text-sm">
                 <span>Skip duplicates</span>
@@ -259,9 +303,6 @@ export default function ImportPage() {
                   <Toggle checked={emailAll} onChange={setEmailAll} label="Email everyone now" />
                 </label>
               )}
-              <p className="flex gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <Sparkles className="size-3.5 shrink-0 text-violet-500" /> Interests are guessed from each company and designation, so the right message is suggested later.
-              </p>
               <Button variant="primary" size="lg" className="w-full" disabled={!analysis.valid || !hasNameish} loading={busy} onClick={runImport}>
                 Import {analysis.valid - (skipDup ? analysis.dup : 0)} contacts <ArrowRight className="size-4" />
               </Button>

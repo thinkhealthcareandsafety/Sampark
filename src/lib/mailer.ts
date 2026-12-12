@@ -4,6 +4,8 @@
  * claude.ai), the server isn't there and `mailStatus()` resolves to null — the UI then
  * falls back to Gmail / mail-app links.
  */
+import { authHeader, getSession, sessionExpired } from "./auth";
+
 export interface Attachment {
   name: string;
   size: number;
@@ -43,8 +45,9 @@ function askForKey(wrong: boolean): Promise<boolean> {
 
 async function call<T>(path: string, init?: RequestInit, attempt = 0): Promise<T> {
   const key = getKey();
-  const res = await fetch(api(path), { ...init, headers: { "content-type": "application/json", ...(key ? { "x-sampark-key": key } : {}), ...(init?.headers ?? {}) } });
+  const res = await fetch(api(path), { ...init, headers: { "content-type": "application/json", ...(key ? { "x-sampark-key": key } : {}), ...authHeader(), ...(init?.headers ?? {}) } });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && (data as { needLogin?: boolean }).needLogin) sessionExpired();
   if (res.status === 401 && (data as { needKey?: boolean }).needKey && attempt < 3 && typeof window !== "undefined") {
     if (await askForKey(!!key)) return call<T>(path, init, attempt + 1);
   }
@@ -93,7 +96,8 @@ export async function deleteAttachment(name: string) {
 
 export const attachmentUrl = (name: string) => {
   const key = getKey();
-  return api(`attachments/file?name=${encodeURIComponent(name)}${key ? `&key=${encodeURIComponent(key)}` : ""}`);
+  const token = getSession()?.token;
+  return api(`attachments/file?name=${encodeURIComponent(name)}${key ? `&key=${encodeURIComponent(key)}` : ""}${token ? `&token=${encodeURIComponent(token)}` : ""}`);
 };
 
 export interface SendMailInput {

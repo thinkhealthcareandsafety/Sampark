@@ -6,6 +6,7 @@ import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { timingSafeEqual, createHash } from "node:crypto";
 import nodemailer from "nodemailer";
+import { accountsApi, accountsEnabled, userFrom } from "./accounts.mjs";
 
 export const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 export const ATTACH_DIR = join(ROOT, "data", "attachments");
@@ -150,8 +151,15 @@ function checkRate() {
 /* ───────────── API ───────────── */
 
 export async function api(req, res, url) {
-  // Hosted copy: every API call needs the team access code (blocks strangers from sending mail).
-  if (ACCESS_CODE) {
+  // Accounts (MongoDB set up): log-in routes, sync, and a login check on everything else.
+  if (url.pathname.startsWith("/api/auth/") || url.pathname === "/api/sync") {
+    const ip = String(req.headers["x-forwarded-for"] ?? req.socket?.remoteAddress ?? "").split(",")[0].trim();
+    if (await accountsApi(req, res, url, { json, readJson, HttpError, accessCode: ACCESS_CODE, sameSecret, ip })) return;
+  }
+  if (accountsEnabled()) {
+    if (!userFrom(req, url)) return json(res, 401, { error: "Please log in", needLogin: true });
+  } else if (ACCESS_CODE) {
+    // No accounts: every API call needs the team access code (blocks strangers from sending mail).
     const given = String(req.headers["x-sampark-key"] ?? url.searchParams.get("key") ?? "");
     if (!sameSecret(given, ACCESS_CODE)) return json(res, 401, { error: "Team access code needed", needKey: true });
   }

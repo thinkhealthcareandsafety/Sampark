@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CalendarDays, Check, ChevronDown, Cloud, CloudOff, Eye, FileSpreadsheet, FileText, HardDrive, HeartPulse, Kanban, LayoutDashboard,
-  Loader2, Menu, MessageCircleHeart, Plus, ScanLine, SlidersHorizontal, Users, X,
+  Loader2, LogOut, Menu, MessageCircleHeart, Plus, ScanLine, SlidersHorizontal, Users, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { pushCardFiles } from "@/lib/card-inbox";
@@ -14,6 +14,8 @@ import { FollowUpDialog } from "./followup-dialog";
 import { getAccent, setAccent } from "@/lib/theme";
 import { FlowField } from "@/components/flow-field";
 import { EventDetailsEditor } from "./event-details";
+import { logout } from "@/lib/auth";
+import { useDialog } from "./dialogs";
 
 const NAV: { href: View; label: string; icon: typeof LayoutDashboard }[] = [
   { href: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -31,6 +33,9 @@ function StorageBadge({ full }: { full?: boolean }) {
   const { mode, status } = useData();
   const info =
     mode === "connecting" ? { icon: Loader2, label: "Connecting…", hint: "Opening your data", tone: "text-slate-500", spin: true }
+    : mode === "account" && status.syncing && !status.lastSyncAt ? { icon: Loader2, label: "Backing up…", hint: "Syncing with your account", tone: "text-sky-400", spin: true }
+    : mode === "account" && status.syncError ? { icon: CloudOff, label: (status.pending ?? 0) > 0 ? `${status.pending} waiting to back up` : "Not synced", hint: status.syncError, tone: "text-amber-400" }
+    : mode === "account" ? { icon: Cloud, label: (status.pending ?? 0) > 0 ? "Backing up…" : "Backed up", hint: "Saved to your account and synced to all your devices", tone: "text-emerald-400" }
     : status.error ? { icon: CloudOff, label: "Sync problem", hint: status.error, tone: "text-amber-700 dark:text-amber-400" }
     : mode === "cloud" && status.readOnly ? { icon: Eye, label: "View only", hint: "Ask the owner for edit access to add leads", tone: "text-amber-700 dark:text-amber-400" }
     : mode === "cloud" && status.stale ? { icon: CloudOff, label: "Offline", hint: "Showing the last saved copy — changes sync when you reconnect", tone: "text-amber-700 dark:text-amber-400" }
@@ -41,8 +46,32 @@ function StorageBadge({ full }: { full?: boolean }) {
     <NavLink to="preferences" title={info.hint} className={cn("flex items-center gap-2 rounded-lg text-xs font-semibold", info.tone, full ? "px-1 py-1" : "")}>
       <Icon className={cn("size-3.5 shrink-0", info.spin && "animate-spin")} />
       <span>{info.label}</span>
-      {full && <span className="ml-auto truncate text-[10px] font-medium text-slate-400">{mode === "cloud" ? "live" : mode === "local" ? "offline-ready" : ""}</span>}
+      {full && <span className="ml-auto truncate text-[10px] font-medium text-slate-400">{mode === "cloud" ? "live" : mode === "local" ? "offline-ready" : mode === "account" && status.lastSyncAt ? `synced ${timeAgo(status.lastSyncAt)}` : ""}</span>}
     </NavLink>
+  );
+}
+
+const timeAgo = (t: number) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
+
+/** Logged-in account + log out (account mode only). */
+function AccountBox() {
+  const { account, status } = useData();
+  const dialog = useDialog();
+  if (!account) return null;
+  const out = async () => {
+    const waiting = status.pending ?? 0;
+    if (!(await dialog.confirm({ title: "Log out?", text: waiting ? `${waiting} change(s) haven't backed up yet — they will be uploaded next time you log in on this device.` : "Your leads stay safe in your account. Log in again on any device to see them.", confirmLabel: "Log out" }))) return;
+    logout();
+  };
+  return (
+    <div className="mt-3 flex items-center gap-2 border-t border-white/[0.06] pt-3">
+      <div className="brand-gradient grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white">{account.name.slice(0, 1).toUpperCase()}</div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-xs font-semibold text-slate-200">{account.name}</div>
+        <div className="truncate text-[10px] text-slate-500">{account.email}</div>
+      </div>
+      <button onClick={out} className="grid size-7 place-items-center rounded-lg text-slate-500 hover:bg-white/[0.06] hover:text-rose-300" aria-label="Log out" title="Log out"><LogOut className="size-3.5" /></button>
+    </div>
   );
 }
 
@@ -184,6 +213,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="text-[10px] font-semibold tracking-[0.18em] text-slate-500 uppercase">Data</div>
           <div className="mt-1.5"><StorageBadge full /></div>
           <div className="mt-1 text-[10px] leading-snug text-slate-500">100% free · card reading runs on your device</div>
+          <AccountBox />
         </div>
       </aside>
 
@@ -262,6 +292,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               ))}
             </div>
             <div className="mt-3 flex justify-center rounded-xl border border-slate-200 py-2.5 dark:border-slate-800"><StorageBadge /></div>
+            <div className="px-1"><AccountBox /></div>
           </div>
         </div>
       )}

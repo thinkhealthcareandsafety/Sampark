@@ -1,5 +1,5 @@
 "use client";
-import type { Lead, Settings, Template } from "./types";
+import type { Lead, Profile, Settings, Template } from "./types";
 
 /**
  * Storage backends — both free:
@@ -14,16 +14,23 @@ export interface DataSnapshot {
   /** null → nothing saved yet, use defaults */
   templates?: Template[] | null;
   settings?: Settings | null;
+  /** Account mode: the rep's own sender details, synced across their devices. */
+  profile?: Partial<Profile> | null;
 }
 
 export interface BackendStatus {
   stale?: boolean;
   error?: string;
   readOnly?: boolean;
+  /** Account mode: cloud backup state. */
+  syncing?: boolean;
+  lastSyncAt?: number;
+  syncError?: string;
+  pending?: number;
 }
 
 export interface Backend {
-  kind: "cloud" | "local";
+  kind: "cloud" | "local" | "account";
   subscribe(onData: (d: DataSnapshot) => void, onStatus: (s: BackendStatus) => void): () => void;
   putLead(lead: Lead): Promise<void>;
   deleteLead(id: string): Promise<void>;
@@ -33,6 +40,7 @@ export interface Backend {
   putCard(id: string, dataUrl: string): Promise<void>;
   getCard(id: string): Promise<string | null>;
   deleteCard(id: string): Promise<void>;
+  putProfile?(p: Profile): Promise<void>;
 }
 
 const plain = <T,>(v: T): Record<string, unknown> => JSON.parse(JSON.stringify(v));
@@ -163,9 +171,9 @@ function friendlyDbError(e?: DbError) {
 const DB_NAME = "sampark";
 const STORES = ["leads", "templates", "cards", "kv"] as const;
 
-function idb(): Promise<IDBDatabase> {
+export function idb(name = DB_NAME): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(name, 1);
     req.onupgradeneeded = () => {
       for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s);
     };
@@ -174,10 +182,41 @@ function idb(): Promise<IDBDatabase> {
   });
 }
 
-class LocalBackend implements Backend {
-  kind = "local" as const;
+export type StoreName = (typeof STORES)[number];
+
+export class LocalBackend implements Backend {
+  kind: Backend["kind"] = "local";
   private mem = new Map<string, Map<string, unknown>>(STORES.map((s) => [s, new Map()]));
+  /** Called after every local write (account mode queues it for the cloud). */
+  onWrite?: (store: StoreName, key: string) => void;
+  private emit?: (d: DataSnapshot) => void;
   constructor(private db: IDBDatabase | null) {}
+
+  /* Raw access for the sync engine (no onWrite). */
+  rawGet<T>(store: StoreName, key: string) { return this.get<T>(store, key); }
+  rawPut(store: StoreName, key: string, value: unknown) { return this.put(store, key, value); }
+  rawDel(store: StoreName, key: string) { return this.del(store, key); }
+  async rawEntries(store: StoreName): Promise<[string, unknown][]> {
+    if (!this.db) return [...(this.mem.get(store)?.entries() ?? [])];
+    return new Promise((resolve, reject) => {
+      const out: [string, unknown][] = [];
+      const req = this.db!.transaction(store).objectStore(store).openCursor();
+      req.onsuccess = () => { const c = req.result; if (c) { out.push([String(c.key), c.value]); c.continue(); } else resolve(out); };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  /** Re-reads everything and pushes it to the app (after the cloud sent changes). */
+  async refresh() {
+    if (!this.emit) return;
+    const [leads, templates, settings, profile] = await Promise.all([
+      this.all<Lead>("leads"), this.all<Template>("templates"), this.get<Settings>("kv", "settings"), this.get<Profile>("kv", "profile"),
+    ]);
+    this.emit({ leads, templates: templates.length ? templates : null, settings: settings ?? null, profile: profile ?? null });
+  }
+
+  private async write(store: StoreName, key: string, value: unknown) { await this.put(store, key, value); this.onWrite?.(store, key); }
+  private async remove(store: StoreName, key: string) { await this.del(store, key); this.onWrite?.(store, key); }
 
   private async all<T>(store: string): Promise<T[]> {
     if (!this.db) return [...(this.mem.get(store)?.values() ?? [])] as T[];
@@ -216,16 +255,18 @@ class LocalBackend implements Backend {
 
   subscribe(onData: (d: DataSnapshot) => void, onStatus: (s: BackendStatus) => void) {
     let live = true;
+    this.emit = (d) => { if (live) onData(d); };
     (async () => {
       try {
-        const [leads, templates, settings] = await Promise.all([
+        const [leads, templates, settings, profile] = await Promise.all([
           this.all<Lead>("leads"),
           this.all<Template>("templates"),
           this.get<Settings>("kv", "settings"),
+          this.get<Profile>("kv", "profile"),
         ]);
         if (!live) return;
         leads.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        onData({ leads, templates: templates.length ? templates : null, settings: settings ?? null });
+        onData({ leads, templates: templates.length ? templates : null, settings: settings ?? null, profile: profile ?? null });
         onStatus({ stale: false, error: this.db ? undefined : "This browser blocks storage — data will be lost on reload. Export a backup." });
       } catch (e) {
         onStatus({ error: (e as Error).message });
@@ -234,14 +275,15 @@ class LocalBackend implements Backend {
     return () => { live = false; };
   }
 
-  putLead(lead: Lead) { return this.put("leads", lead.id, lead); }
-  deleteLead(id: string) { return this.del("leads", id); }
-  putTemplate(t: Template) { return this.put("templates", t.id, t); }
-  deleteTemplate(id: string) { return this.del("templates", id); }
-  putSettings(s: Settings) { return this.put("kv", "settings", s); }
-  putCard(id: string, dataUrl: string) { return this.put("cards", id, dataUrl); }
+  putLead(lead: Lead) { return this.write("leads", lead.id, lead); }
+  deleteLead(id: string) { return this.remove("leads", id); }
+  putTemplate(t: Template) { return this.write("templates", t.id, t); }
+  deleteTemplate(id: string) { return this.remove("templates", id); }
+  putSettings(s: Settings) { return this.write("kv", "settings", s); }
+  putProfile(p: Profile) { return this.write("kv", "profile", p); }
+  putCard(id: string, dataUrl: string) { return this.write("cards", id, dataUrl); }
   async getCard(id: string) { return (await this.get<string>("cards", id)) ?? null; }
-  deleteCard(id: string) { return this.del("cards", id); }
+  deleteCard(id: string) { return this.remove("cards", id); }
 }
 
 /* ═══════════════════════ Connect ═══════════════════════ */
@@ -253,7 +295,11 @@ export function claudeRuntime(): ClaudeRuntime | null {
   return c && typeof c.use === "function" ? c : null;
 }
 
-export async function connectBackend(): Promise<Backend> {
+export async function connectBackend(account?: { email: string } | null): Promise<Backend> {
+  if (account) {
+    const { connectAccount } = await import("./sync");
+    return connectAccount(account.email);
+  }
   // The claude.ai runtime may attach a moment after first paint.
   let runtime = claudeRuntime();
   for (let i = 0; !runtime && i < 6; i++) {

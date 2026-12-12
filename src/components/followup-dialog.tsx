@@ -17,8 +17,18 @@ import { Avatar, Button, Modal, buttonClass } from "./ui";
  * local server is running, otherwise it opens pre-filled in Gmail / the mail app.
  */
 export function FollowUpComposer({ lead, onDone, compact }: { lead: Lead; onDone?: () => void; compact?: boolean }) {
-  const { templates, ctx, logFollowUp } = useData();
-  const hasPhone = normalizePhone(lead.phone, ctx.defaultCountryCode).length >= 8;
+  const { templates, ctx, logFollowUp, updateLead } = useData();
+  // WhatsApp number: main phone, else the alternate one on the card.
+  const waPhone = [lead.phone, lead.altPhone].find((p) => normalizePhone(p, ctx.defaultCountryCode).length >= 8);
+  const hasPhone = !!waPhone;
+  const [newPhone, setNewPhone] = useState("");
+  const savePhone = async () => {
+    const v = newPhone.trim();
+    if (normalizePhone(v, ctx.defaultCountryCode).length < 8) return toast.error("Enter a full mobile number");
+    await updateLead(lead.id, { phone: v });
+    setNewPhone("");
+    toast.success("Number saved to the lead");
+  };
   const hasEmail = isValidEmail(lead.email);
   const [channel, setChannel] = useState<Channel>(hasPhone || !hasEmail ? "whatsapp" : "email");
   const channelTemplates = useMemo(() => templates.filter((t) => t.channel === channel), [templates, channel]);
@@ -102,7 +112,8 @@ export function FollowUpComposer({ lead, onDone, compact }: { lead: Lead; onDone
     else toast.error("Copy blocked by the browser — select the text and copy it manually");
   };
 
-  const waHref = hasPhone ? waLink(lead.phone, body, ctx.defaultCountryCode) : undefined;
+  // No number: WhatsApp opens with the message ready and you pick the contact there.
+  const waHref = hasPhone ? waLink(waPhone, body, ctx.defaultCountryCode) : `https://api.whatsapp.com/send?text=${encodeURIComponent(body)}`;
   const gmailHref = hasEmail ? gmailLink(lead.email, subject, body) : undefined;
   const mailHref = hasEmail ? mailtoLink(lead.email, subject, body) : undefined;
 
@@ -122,7 +133,7 @@ export function FollowUpComposer({ lead, onDone, compact }: { lead: Lead; onDone
           >
             <Icon className="tone-text size-4" />
             {label}
-            {!ok && <span className="text-[10px] font-medium text-slate-400">(missing)</span>}
+            {!ok && <span className="text-[10px] font-medium text-slate-400">{id === "whatsapp" ? "(no number)" : "(no email)"}</span>}
           </button>
         ))}
       </div>
@@ -171,6 +182,14 @@ export function FollowUpComposer({ lead, onDone, compact }: { lead: Lead; onDone
           )}
         />
       </div>
+
+      {channel === "whatsapp" && !hasPhone && (
+        <form onSubmit={(e) => { e.preventDefault(); savePhone(); }} className="tone-card tone-whatsapp flex flex-wrap items-center gap-2 rounded-2xl p-3">
+          <span className="w-full text-xs text-slate-300">No mobile number on this lead. Add it here, or tap <b>Open in WhatsApp</b> and choose the contact yourself.</span>
+          <input className="field min-w-0 flex-1" type="tel" inputMode="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="Mobile number, e.g. 98231 01908" aria-label="WhatsApp number" />
+          <Button type="submit" size="sm" variant="outline" disabled={!newPhone.trim()}>Save number</Button>
+        </form>
+      )}
 
       {channel === "whatsapp" && mail && defaults.length > 0 && (
         <div className="flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-ink-950/80 dark:backdrop-blur-md dark:text-slate-300">
@@ -237,8 +256,8 @@ export function FollowUpComposer({ lead, onDone, compact }: { lead: Lead; onDone
                 <Share2 className="size-4" /> Share PDFs
               </Button>
             )}
-            <a href={waHref} target="_blank" rel="noopener noreferrer" onClick={() => log("whatsapp", "WhatsApp")} className={buttonClass("whatsapp", "md", !hasPhone)}>
-              <MessageCircle className="size-4" /> Open in WhatsApp
+            <a href={waHref} target="_blank" rel="noopener noreferrer" onClick={() => log("whatsapp", "WhatsApp")} className={buttonClass("whatsapp", "md")}>
+              <MessageCircle className="size-4" /> {hasPhone ? "Open in WhatsApp" : "Open WhatsApp, pick contact"}
             </a>
           </>
         ) : (

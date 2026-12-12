@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertCircle, Camera, CheckCircle2, ChevronDown, ImagePlus, Loader2, Mail, MousePointerClick, Phone, QrCode, RotateCcw, ScanLine,
-  ShieldCheck, Sparkles, Trash2, Upload, Wand2,
+  PenLine, ShieldCheck, Sparkles, Trash2, Upload, Wand2,
 } from "lucide-react";
 import { useData } from "@/components/data-provider";
 import { LeadForm } from "@/components/lead-form";
+import { CameraCapture } from "@/components/camera-capture";
 import { TemperaturePicker } from "@/components/lead-bits";
 import { Avatar, Badge, Button, PageHeader, Toggle } from "@/components/ui";
 import { compressImage, readBusinessCard, storageCopy } from "@/lib/card-client";
@@ -60,6 +61,13 @@ export default function ScanPage() {
   const setAutoEmail = (v: boolean) => { setAutoEmailState(v); try { localStorage.setItem("sampark-auto-email", v ? "1" : "0"); } catch { /* ignore */ } };
   const cameraRef = useRef<HTMLInputElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+
+  /** A blank contact form (no card photo) for typing details in by hand. */
+  const addManual = () => {
+    setItems((prev) => [{ id: uid(), image: "", status: "ready", contacts: [{ key: uid(), data: { event: settings.currentEvent || undefined, source: "manual" }, lines: [], open: true, target: "name" }] }, ...prev]);
+    setTimeout(() => document.getElementById("scan-queue")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  };
 
   const patch = (id: string, fn: (i: Item) => Item) => setItems((prev) => prev.map((i) => (i.id === id ? fn(i) : i)));
   const patchContact = (id: string, key: string, fn: (c: Contact) => Contact) =>
@@ -124,8 +132,8 @@ export default function ScanPage() {
     if (bad) return toast.error(`Check the email for ${bad.data.name || "this contact"}`, { description: bad.data.email });
     setSaving(true);
     try {
-      const inputs = await Promise.all(targets.map(async (t) => ({ ...t.data, cardImage: await storageCopy(t.image).catch(() => undefined) })));
-      const res = await createLeads(inputs, { source: "card", event: settings.currentEvent, skipDuplicates: true });
+      const inputs = await Promise.all(targets.map(async (t) => ({ ...t.data, cardImage: t.image ? await storageCopy(t.image).catch(() => undefined) : undefined })));
+      const res = await createLeads(inputs, { source: targets.every((t) => !t.image) ? "manual" : "card", event: settings.currentEvent, skipDuplicates: true });
       const savedKeys = new Set(targets.map((t) => t.key));
       setItems((prev) => prev.map((i) => {
         const contacts = i.contacts.map((c) => (savedKeys.has(c.key) ? { ...c, saved: true, open: false } : c));
@@ -197,9 +205,11 @@ export default function ScanPage() {
         <h2 className="text-lg font-bold">Snap or drop business cards</h2>
         <p className="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">Photograph each card flat and in good light. Details are filled in for you to check — tap any detected line to correct a field.</p>
         <div className="mt-6 flex flex-col justify-center gap-2.5 sm:flex-row">
-          <Button variant="primary" size="lg" onClick={() => cameraRef.current?.click()}><Camera className="size-5" /> Take photo</Button>
+          <Button variant="primary" size="lg" onClick={() => setCameraOpen(true)}><Camera className="size-5" /> Open camera</Button>
           <Button variant="outline" size="lg" onClick={() => uploadRef.current?.click()}><Upload className="size-5" /> Upload photos</Button>
+          <Button variant="outline" size="lg" onClick={addManual}><PenLine className="size-5" /> Fill manually</Button>
         </div>
+        <CameraCapture open={cameraOpen} onClose={() => setCameraOpen(false)} onCapture={(f) => addFiles([f])} onFallback={() => cameraRef.current?.click()} />
         <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
         <input ref={uploadRef} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
 
@@ -222,12 +232,14 @@ export default function ScanPage() {
       )}
 
       {/* Review queue */}
-      <div className="mt-6 space-y-4">
+      <div id="scan-queue" className="mt-6 scroll-mt-24 space-y-4">
         {items.map((item) => (
           <div key={item.id} className={cn("tone-card overflow-hidden rounded-[18px] animate-slide-up", { reading: "tone-blue", ready: "tone-amber", saved: "tone-emerald", error: "tone-rose" }[item.status as string] ?? "tone-blue")}>
             <div className="flex flex-col sm:flex-row">
               <div className="relative bg-slate-100 sm:w-64 dark:bg-slate-900">
-                <img src={item.image} alt="Business card" className="h-44 w-full object-contain sm:h-full sm:max-h-80" />
+                {item.image
+                  ? <img src={item.image} alt="Business card" className="h-44 w-full object-contain sm:h-full sm:max-h-80" />
+                  : <div className="flex h-28 flex-col items-center justify-center gap-1.5 text-sm text-slate-400 sm:h-full sm:min-h-44"><PenLine className="size-6" /> Manual entry</div>}
                 {item.status === "reading" && (
                   <div className="absolute inset-0 overflow-hidden bg-slate-950/30">
                     <div className="absolute inset-x-0 h-1 bg-brand-500 shadow-[0_0_20px_4px_var(--brand-glow)] animate-scan" />

@@ -14,7 +14,9 @@ export interface CreateLeadsResponse {
 
 interface Store {
   ready: boolean;
-  mode: "cloud" | "local" | "connecting";
+  mode: "cloud" | "local" | "account" | "connecting";
+  /** Logged-in account (account mode), else null. */
+  account: { email: string; name: string } | null;
   status: BackendStatus;
   leads: Lead[];
   templates: Template[];
@@ -47,16 +49,18 @@ interface Store {
 const Ctx = createContext<Store | null>(null);
 const PROFILE_KEY = "sampark-profile";
 
-function loadProfile(): Profile {
+function loadProfile(key: string): Profile {
   try {
-    return { ...DEFAULT_PROFILE, ...JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}") };
+    return { ...DEFAULT_PROFILE, ...JSON.parse(localStorage.getItem(key) || "{}") };
   } catch {
     return DEFAULT_PROFILE;
   }
 }
 
-export function DataProvider({ children }: { children: ReactNode }) {
+export function DataProvider({ children, account = null }: { children: ReactNode; account?: { email: string; name: string } | null }) {
   const backendRef = useRef<Backend | null>(null);
+  // Each account keeps its own sender details on a shared device.
+  const profileKey = account ? `${PROFILE_KEY}-${account.email}` : PROFILE_KEY;
   const [mode, setMode] = useState<Store["mode"]>("connecting");
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState<BackendStatus>({});
@@ -76,10 +80,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   latest.current = { leads, templates, storedTemplates, settings, profile };
 
   useEffect(() => {
-    setProfile(loadProfile());
+    const local = loadProfile(profileKey);
+    // New account on this device: sign messages with the account name until the rep edits it.
+    setProfile(account && !local.senderName ? { ...local, senderName: account.name, senderEmail: local.senderEmail || account.email } : local);
     let unsub: (() => void) | undefined;
     let cancelled = false;
-    connectBackend().then((b) => {
+    connectBackend(account).then((b) => {
       if (cancelled) return;
       backendRef.current = b;
       setMode(b.kind);
@@ -88,6 +94,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
           if (d.leads) setLeads([...d.leads].sort((a, b2) => b2.createdAt.localeCompare(a.createdAt)));
           if (d.templates !== undefined) setStoredTemplates(d.templates);
           if (d.settings !== undefined) setStoredSettings(d.settings);
+          if (d.profile) {
+            const synced = d.profile;
+            setProfile((p) => {
+              const next = { ...p, ...synced };
+              try { localStorage.setItem(profileKey, JSON.stringify(next)); } catch { /* ignore */ }
+              return next;
+            });
+          }
           if (d.leads) setReady(true);
         },
         (s) => {
@@ -97,7 +111,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       );
     });
     return () => { cancelled = true; unsub?.(); };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account?.email]);
 
   const backend = () => {
     if (!backendRef.current) throw new Error("Still connecting — try again in a moment");
@@ -132,7 +147,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const store = useMemo<Store>(() => ({
-    ready, mode, status, leads, templates, settings, profile, ctx, openLeadId, followUpLeadId, openLead, openFollowUp,
+    ready, mode, account, status, leads, templates, settings, profile, ctx, openLeadId, followUpLeadId, openLead, openFollowUp,
 
     async createLeads(inputs, opts) {
       const res = buildLeads(inputs, latest.current.leads, { ...opts, owner: latest.current.profile.senderName });
@@ -240,7 +255,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     saveProfile(patch) {
       const next = { ...latest.current.profile, ...patch };
       setProfile(next);
-      try { localStorage.setItem(PROFILE_KEY, JSON.stringify(next)); } catch { /* storage unavailable: keep in memory */ }
+      try { localStorage.setItem(profileKey, JSON.stringify(next)); } catch { /* storage unavailable: keep in memory */ }
+      backendRef.current?.putProfile?.(next).catch(() => undefined);
     },
 
     async getCardImage(id) {
@@ -275,7 +291,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
       return { leads: incoming.length, templates: tCount };
     },
-  }), [ready, mode, status, leads, templates, settings, profile, ctx, openLeadId, followUpLeadId, commitLeads, ensureEvents, fail]);
+  }), [profileKey, ready, mode, account, status, leads, templates, settings, profile, ctx, openLeadId, followUpLeadId, commitLeads, ensureEvents, fail]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

@@ -1,5 +1,6 @@
 "use client";
 import { AppShell } from "@/components/app-shell";
+import { AuthGate } from "@/components/auth-gate";
 import { DataProvider } from "@/components/data-provider";
 import { DialogProvider } from "@/components/dialogs";
 import { RouterProvider, useRouter } from "@/components/router";
@@ -31,14 +32,18 @@ function CurrentView() {
 
 export default function Home() {
   return (
-    <RouterProvider>
-      <DataProvider>
-        <DialogProvider>
-          <AppShell>
-            <CurrentView />
-          </AppShell>
-        </DialogProvider>
-      </DataProvider>
-    </RouterProvider>
+    <AuthGate>
+      {(account) => (
+        <RouterProvider>
+          <DataProvider key={account?.email ?? "device"} account={account}>
+            <DialogProvider>
+              <AppShell>
+                <CurrentView />
+              </AppShell>
+            </DialogProvider>
+          </DataProvider>
+        </RouterProvider>
+      )}
+    </AuthGate>
   );
 }
