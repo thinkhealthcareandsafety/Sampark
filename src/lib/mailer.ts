@@ -19,13 +19,35 @@ export interface MailStatus {
   check?: { ok: boolean; error?: string };
   /** True when opened on the computer running the server (only there can Zoho be connected). */
   canSetup?: boolean;
+  /** Hosted (online) copy: brochures and the Zoho login can't be changed from the app. */
+  readOnly?: boolean;
 }
 
 const api = (path: string) => new URL(`api/${path}`, typeof document !== "undefined" ? document.baseURI : "http://localhost/").href;
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(api(path), { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+/* Team access code: the online copy asks for it once per device, so strangers who find
+   the link can't send email from the company account. The office server doesn't need it. */
+const KEY_STORE = "sampark-access-code";
+const getKey = () => { try { return localStorage.getItem(KEY_STORE) ?? ""; } catch { return ""; } };
+let keyPrompt: Promise<boolean> | null = null;
+function askForKey(wrong: boolean): Promise<boolean> {
+  keyPrompt ??= Promise.resolve().then(() => {
+    const code = window.prompt(wrong ? "That access code didn't work. Enter the Sampark team access code:" : "Enter the Sampark team access code (ask your admin). You only need to do this once on this device.");
+    keyPrompt = null;
+    if (!code?.trim()) return false;
+    try { localStorage.setItem(KEY_STORE, code.trim()); } catch { /* private mode */ }
+    return true;
+  });
+  return keyPrompt;
+}
+
+async function call<T>(path: string, init?: RequestInit, attempt = 0): Promise<T> {
+  const key = getKey();
+  const res = await fetch(api(path), { ...init, headers: { "content-type": "application/json", ...(key ? { "x-sampark-key": key } : {}), ...(init?.headers ?? {}) } });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && (data as { needKey?: boolean }).needKey && attempt < 3 && typeof window !== "undefined") {
+    if (await askForKey(!!key)) return call<T>(path, init, attempt + 1);
+  }
   if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
   return data as T;
 }
@@ -69,7 +91,10 @@ export async function deleteAttachment(name: string) {
   return res.attachments;
 }
 
-export const attachmentUrl = (name: string) => api(`attachments/file?name=${encodeURIComponent(name)}`);
+export const attachmentUrl = (name: string) => {
+  const key = getKey();
+  return api(`attachments/file?name=${encodeURIComponent(name)}${key ? `&key=${encodeURIComponent(key)}` : ""}`);
+};
 
 export interface SendMailInput {
   to: string;

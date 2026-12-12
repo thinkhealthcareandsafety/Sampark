@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "out",
+  "cleanUrls": false,
+  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index?path=$1" }],
+  "functions": {
+    "api/index.mjs": { "includeFiles": "data/attachments/**", "maxDuration": 60 }
+  },
+  "headers": [
+    { "source": "/api/(.*)", "headers": [{ "key": "cache-control", "value": "no-store" }] }
+  ]
+}

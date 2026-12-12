@@ -1,0 +1,11 @@
+# Never upload secrets or customer data. Brochures (data/attachments) DO ship with the app.
+.env
+.env.local
+.env*.local
+data/db.json
+node_modules
+.next
+out
+out-artifact
+.git
+*.tsbuildinfo

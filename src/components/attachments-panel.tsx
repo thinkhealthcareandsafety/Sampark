@@ -149,7 +149,7 @@ export function AttachmentsPanel() {
         {status && (
           <div className="flex gap-2">
             {ready && <Button size="sm" variant="ghost" onClick={test} loading={testing}><PlugZap className="size-3.5" /> Test connection</Button>}
-            <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} loading={busy}><Upload className="size-3.5" /> Add file</Button>
+            {!status.readOnly && <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} loading={busy}><Upload className="size-3.5" /> Add file</Button>}
             <input ref={fileRef} type="file" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.txt,.csv,.zip" onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
           </div>
         )}
@@ -185,14 +185,14 @@ export function AttachmentsPanel() {
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{a.name}</span>
                   <span className="text-xs text-slate-400">{formatSize(a.size)}</span>
                   <a href={attachmentUrl(a.name)} target="_blank" rel="noopener noreferrer" className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800" aria-label={`Open ${a.name}`}><ExternalLink className="size-4" /></a>
-                  <button onClick={() => remove(a.name)} className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10" aria-label={`Remove ${a.name}`}><Trash2 className="size-4" /></button>
+                  {!status.readOnly && <button onClick={() => remove(a.name)} className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10" aria-label={`Remove ${a.name}`}><Trash2 className="size-4" /></button>}
                 </div>
-                <LinkField name={a.name} link={a.link} />
+                {!status.readOnly && <LinkField name={a.name} link={a.link} />}
               </li>
             ))}
             {!files.length && <li className="py-3 text-sm text-slate-400">No default attachments yet — add your brochures.</li>}
           </ul>
-          {files.length > 0 && (
+          {files.length > 0 && !status.readOnly && (
             <details className="mt-3 rounded-xl bg-[#25D366]/5 p-3 text-xs text-slate-600 ring-1 ring-[#25D366]/20 dark:text-slate-300" open={!files.some((f) => f.link)}>
               <summary className="cursor-pointer font-semibold text-[#128C7E] dark:text-[#25D366]">Brochures on WhatsApp: how to get the links (one time)</summary>
               <p className="mt-2">WhatsApp links can only carry text, so each brochure goes into the message as a download link. Attaching files automatically needs the paid WhatsApp Business API.</p>
