@@ -231,7 +231,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <EventSwitcher />
             <button
               type="button"
-              onClick={() => scanInputRef.current?.click()}
+              onClick={() => go("scan")}
               className="hidden h-10 items-center gap-2 rounded-full brand-gradient px-5 text-sm font-semibold text-white shadow-[0_8px_24px_-6px_var(--brand-glow)] transition hover:brightness-110 sm:flex"
             >
               <ScanLine className="size-4" /> Scan card
