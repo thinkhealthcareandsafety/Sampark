@@ -1,0 +1,14 @@
+node_modules
+.next
+out
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.local
+# Lead database & card photos (customer data — never commit)
+data/
+
+# OCR engine copied from node_modules at build time
+public/ocr/
+out/
+out-artifact/

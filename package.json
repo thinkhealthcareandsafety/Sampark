@@ -1,0 +1,40 @@
+{
+  "name": "sampark",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sampark - free lead capture & instant follow-up for Think Health Care and Safety",
+  "scripts": {
+    "predev": "node scripts/copy-ocr.mjs",
+    "dev": "next dev",
+    "prebuild": "node scripts/copy-ocr.mjs",
+    "build": "next build",
+    "start": "node server/index.mjs",
+    "typecheck": "tsc --noEmit",
+    "bundle:artifact": "npm run build && node scripts/bundle-artifact.mjs",
+    "serve:static": "npx serve out"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "clsx": "^2.1.1",
+    "jsqr": "^1.4.0",
+    "lucide-react": "^1.89.0",
+    "next": "^16.5.1",
+    "nodemailer": "^10.6.6",
+    "papaparse": "^5.7.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "^2.0.8",
+    "tesseract.js": "^7.0.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/papaparse": "^5.5.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2"
+  }
+}
