@@ -26,7 +26,7 @@ export function CameraCapture({ open, onClose, onCapture, onFallback }: {
     (async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("no camera api");
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 2560 }, height: { ideal: 1440 } }, audio: false });
         if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
         const v = videoRef.current;
         if (v) { v.srcObject = stream; await v.play().catch(() => undefined); setReady(true); }
@@ -48,8 +48,10 @@ export function CameraCapture({ open, onClose, onCapture, onFallback }: {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return;
     const c = document.createElement("canvas");
-    c.width = v.videoWidth; c.height = v.videoHeight;
-    c.getContext("2d")!.drawImage(v, 0, 0);
+    // Keep exactly what the preview shows (it is a 4:3 window onto the camera picture), so the card fills the photo.
+    const w = Math.min(v.videoWidth, (v.videoHeight * 4) / 3), h = (w * 3) / 4;
+    c.width = Math.round(w); c.height = Math.round(h);
+    c.getContext("2d")!.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, c.width, c.height);
     c.toBlob((b) => {
       if (!b) return;
       onCapture(new File([b], `card-${Date.now()}.jpg`, { type: "image/jpeg" }));
