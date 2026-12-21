@@ -9,6 +9,7 @@ import { cn, gmailLink, isValidEmail, mailtoLink, normalizePhone, relativeTime, 
 import { attachmentFiles, attachmentUrl, brochureBlock, formatSize, sendMail, withBrochures } from "@/lib/mailer";
 import { useData } from "./data-provider";
 import { useMailStatus } from "./use-mailer";
+import { SenderPicker } from "./send-panel";
 import { Avatar, Button, Modal, buttonClass } from "./ui";
 
 /**
@@ -137,6 +138,8 @@ export function FollowUpComposer({ lead, onDone, compact }: { lead: Lead; onDone
           </button>
         ))}
       </div>
+
+      {channel === "whatsapp" && <SenderPicker />}
 
       {/* Template chips — the smart pick is marked */}
       <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1">

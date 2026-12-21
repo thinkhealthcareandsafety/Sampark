@@ -2,14 +2,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
-  BellRing, CalendarDays, CheckCheck, RotateCcw, Undo2, ChevronRight, Clock, Mail, MessageCircle, MessageCircleHeart, PartyPopper, Phone, SkipForward, StickyNote, Trophy, XCircle,
+  BellRing, CalendarDays, CheckCheck, RotateCcw, Undo2, ChevronRight, Clock, Mail, MessageCircle, MessageCircleHeart, PartyPopper, Phone, Send, SkipForward, StickyNote, Trophy, XCircle,
 } from "lucide-react";
 import { useData } from "@/components/data-provider";
 import { useRouter } from "@/components/router";
 import { FollowUpComposer } from "@/components/followup-dialog";
+import { SendPanel } from "@/components/send-panel";
 import { ReminderChip, TemperatureChip, WinBackChip } from "@/components/lead-bits";
 import { useLeadActions } from "@/components/lead-actions";
-import { Avatar, Badge, Button, EmptyState, PageHeader, buttonClass } from "@/components/ui";
+import { Avatar, Badge, Button, EmptyState, Modal, PageHeader, buttonClass } from "@/components/ui";
 import { byPriority, dayFromToday, isReminderDue, isWinBackDue } from "@/lib/logic";
 import { WIN_BACK_GAPS, type Lead } from "@/lib/types";
 import { cn, normalizePhone, relativeTime } from "@/lib/utils";
@@ -167,22 +168,28 @@ export default function FollowUpsPage() {
   const { leads, settings, ready, moveStage, openLead } = useData();
   const { go } = useRouter();
   const [event, setEvent] = useState("");
+  // Whose leads to show (remembered on this device) when a list has been split between the team.
+  const [person, setPersonState] = useState("");
+  useEffect(() => { try { setPersonState(localStorage.getItem("sampark-today-person") ?? ""); } catch { /* storage unavailable */ } }, []);
+  const setPerson = (v: string) => { setPersonState(v); try { localStorage.setItem("sampark-today-person", v); } catch { /* storage unavailable */ } };
+  const owner = settings.senders.some((s) => s.name === person) ? person : "";
+  const [sendIds, setSendIds] = useState<string[] | null>(null);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab | null>(null);
 
   const today = dayFromToday();
   const queue = useMemo(
-    () => leads.filter((l) => l.stage === "new" && (!event || l.event === event)).sort(byPriority),
-    [leads, event],
+    () => leads.filter((l) => l.stage === "new" && (!event || l.event === event) && (!owner || l.owner === owner)).sort(byPriority),
+    [leads, event, owner],
   );
   const due = useMemo(
-    () => leads.filter((l) => isReminderDue(l, today) && (!event || l.event === event)).sort(byPriority),
-    [leads, event, today],
+    () => leads.filter((l) => isReminderDue(l, today) && (!event || l.event === event) && (!owner || l.owner === owner)).sort(byPriority),
+    [leads, event, owner, today],
   );
   const winBack = useMemo(
-    () => leads.filter((l) => isWinBackDue(l, today) && (!event || l.event === event)).sort(byPriority),
-    [leads, event, today],
+    () => leads.filter((l) => isWinBackDue(l, today) && (!event || l.event === event) && (!owner || l.owner === owner)).sort(byPriority),
+    [leads, event, owner, today],
   );
   const ordered = useMemo(() => [...queue.filter((l) => !skipped.has(l.id)), ...queue.filter((l) => skipped.has(l.id))], [queue, skipped]);
   const active: Tab = tab ?? (queue.length ? "new" : due.length ? "due" : winBack.length ? "winback" : "new");
@@ -212,12 +219,19 @@ export default function FollowUpsPage() {
       <PageHeader
         title="Today"
         subtitle="Everything that needs a follow-up today — hot leads first. Send, log what happened, and the next one comes up."
-        actions={
+        actions={<>
+          {settings.senders.length > 1 && (
+            <select value={owner} onChange={(e) => setPerson(e.target.value)} aria-label="Whose leads" className="field w-auto py-2">
+              <option value="">Everyone&apos;s leads</option>
+              {settings.senders.map((s) => <option key={s.id} value={s.name}>{s.name}&apos;s leads</option>)}
+            </select>
+          )}
           <select value={event} onChange={(e) => setEvent(e.target.value)} className="field w-auto py-2">
             <option value="">All events</option>
             {settings.events.map((e) => <option key={e} value={e}>{e}</option>)}
           </select>
-        }
+          {queue.length > 1 && <Button variant="primary" onClick={() => setSendIds(queue.map((l) => l.id))}><Send className="size-4" /> Send to all {queue.length}</Button>}
+        </>}
       />
 
       {/* Progress */}
@@ -323,6 +337,9 @@ export default function FollowUpsPage() {
           )}
         </div>
       )}
+      <Modal open={!!sendIds} onClose={() => setSendIds(null)} size="lg" title="Send follow-ups" subtitle="All emails at once, WhatsApp one tap at a time.">
+        {sendIds && <SendPanel leadIds={sendIds} />}
+      </Modal>
     </div>
   );
 }

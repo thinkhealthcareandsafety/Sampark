@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultCountryCode: "91",
   events: ["Security 360"],
   eventInfo: { "Security 360": { venue: "Hyatt Regency, Pune", date: "2026-11-26" } },
+  senders: [],
 };
 
 export const DEFAULT_PROFILE: Profile = { senderName: "", senderPhone: "", senderEmail: "" };

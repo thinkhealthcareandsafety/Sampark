@@ -11,7 +11,8 @@ import { cn, emailKey, phoneKey } from "@/lib/utils";
 import { saveFile } from "@/lib/files";
 import { suggestInterests } from "@/lib/smart";
 import { useRouter } from "@/components/router";
-import { useAutoEmail, useMailStatus } from "@/components/use-mailer";
+import { SendPanel } from "@/components/send-panel";
+import { useMailStatus } from "@/components/use-mailer";
 
 /** Interest picked for the whole list → interests that steer the suggested message (training / products / both). */
 type Interest = "auto" | "training" | "products" | "both";
@@ -47,8 +48,7 @@ export default function ImportPage() {
   const [skipDup, setSkipDup] = useState(true);
   const [emailAll, setEmailAll] = useState(false);
   const { ready: mailReady } = useMailStatus();
-  const sendAutoEmail = useAutoEmail();
-  const [emailResult, setEmailResult] = useState<{ sent: number; failed: number; error?: string } | null>(null);
+  const [withKnown, setWithKnown] = useState(false);
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CreateLeadsResponse | null>(null);
@@ -106,15 +106,8 @@ export default function ImportPage() {
       }));
       const res = await createLeads(withInterests, { source: "import", event: event.trim() || undefined, skipDuplicates: skipDup });
       setResult(res);
-      setEmailResult(null);
-      setStep(3);
-      if (emailAll && mailReady && res.created.length) {
-        const t = toast.loading("Sending follow-up emails via Zoho Mail…");
-        const r = await sendAutoEmail(res.created, (d, n) => toast.loading(`Sending follow-up emails via Zoho Mail… ${d}/${n}`, { id: t }));
-        setEmailResult({ sent: r.sent.length, failed: r.failed.length, error: r.failed[0]?.error });
-        if (r.failed.length) toast.error(`${r.sent.length} sent · ${r.failed.length} failed`, { id: t, description: r.failed[0].error });
-        else toast.success(`${r.sent.length} follow-up emails sent`, { id: t, description: r.skipped ? `${r.skipped} had no email address` : "With the brochures attached" });
-      }
+      setWithKnown(false);
+      setStep(3); // the send screen; it emails everyone by itself when that was switched on
     } catch {
       /* error toast shown by the data layer */
     } finally {
@@ -311,27 +304,40 @@ export default function ImportPage() {
         </div>
       )}
 
-      {step === 3 && result && (
-        <div className="tone-card tone-emerald mx-auto max-w-xl rounded-[18px] p-8 text-center animate-pop">
-          <div className="mx-auto grid size-16 place-items-center rounded-full bg-emerald-50 dark:bg-emerald-500/10">
-            <CheckCircle2 className="size-9 text-emerald-600" />
-          </div>
-          <h2 className="mt-5 text-2xl font-extrabold">{result.created.length} contacts imported</h2>
-          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-            {result.duplicates.length > 0 && <>{result.duplicates.length} duplicates skipped · </>}
-            {result.invalid > 0 && <>{result.invalid} empty rows ignored · </>}
-            {emailResult ? <>Follow-up emails: {emailResult.sent} sent{emailResult.failed ? `, ${emailResult.failed} failed` : ""}.</> : <>Ready for follow-up — work through them one tap at a time.</>}
-          </p>
-          {emailResult?.error && <p className="mt-2 text-xs text-red-600">{emailResult.error}</p>}
-          <div className="mt-7 flex flex-col justify-center gap-2 sm:flex-row">
-            {result.created.length > 0 && (
-              <Button variant="primary" onClick={() => go("followups")}><MessageCircleHeart className="size-4" /> Start follow-ups</Button>
+      {step === 3 && result && (() => {
+        const created = result.created.map((l) => l.id);
+        const known = [...new Set(result.duplicates.map((d) => d.existing.id))].filter((id) => !created.includes(id));
+        const ids = withKnown || !created.length ? [...created, ...known] : created;
+        return (
+          <div className="mx-auto max-w-4xl space-y-4 animate-slide-up">
+            <div className="tone-card tone-emerald flex flex-wrap items-center gap-4 rounded-[18px] p-5">
+              <CheckCircle2 className="size-9 shrink-0 text-emerald-600" />
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xl font-extrabold">{result.created.length} contact{result.created.length === 1 ? "" : "s"} imported</h2>
+                <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+                  {[known.length > 0 && `${known.length} were already in your leads`, result.invalid > 0 && `${result.invalid} empty rows ignored`, "saved to All Leads and Today"].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => go("followups")}><MessageCircleHeart className="size-4" /> Today</Button>
+                <Button size="sm" variant="outline" onClick={() => go("pipeline")}><Kanban className="size-4" /> Pipeline</Button>
+                <Button size="sm" variant="ghost" onClick={reset}>Import another</Button>
+              </div>
+            </div>
+            {ids.length > 0 && (
+              <section className="tone-panel tone-emerald rounded-[18px] p-4 sm:p-5">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold">Send the follow-up now</h3>
+                  {created.length > 0 && known.length > 0 && (
+                    <label className="flex items-center gap-2 text-xs text-slate-400"><Toggle checked={withKnown} onChange={setWithKnown} label="Include people already in your leads" /> Include {known.length} already saved</label>
+                  )}
+                </div>
+                <SendPanel leadIds={ids} autoEmail={emailAll && created.length > 0} />
+              </section>
             )}
-            <Button variant="outline" onClick={() => go("pipeline")}><Kanban className="size-4" /> View pipeline</Button>
-            <Button variant="ghost" onClick={reset}>Import another</Button>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

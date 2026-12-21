@@ -4,10 +4,12 @@ import { toast } from "sonner";
 import { advanceWinBack, buildLeads, sanitizeSettings, startWinBack, stopWinBack, upsertTemplate, withEdits, withFollowUp, withStage } from "@/lib/logic";
 import { DEFAULT_PROFILE, DEFAULT_SETTINGS, migrateTemplates } from "@/lib/seed";
 import { connectBackend, type Backend, type BackendStatus } from "@/lib/storage";
-import type { Channel, Lead, LeadInput, LeadSource, Profile, Settings, Stage, Template } from "@/lib/types";
+import type { Channel, Lead, LeadInput, LeadSource, Profile, Settings, Stage, Template, WaSender } from "@/lib/types";
 
 export interface CreateLeadsResponse {
   created: Lead[];
+  /** Lead id for each input, in order (new lead or the existing duplicate). */
+  ids: (string | undefined)[];
   duplicates: { input: LeadInput; existing: Pick<Lead, "id" | "name" | "company"> }[];
   invalid: number;
 }
@@ -22,6 +24,11 @@ interface Store {
   templates: Template[];
   settings: Settings;
   profile: Profile;
+  /** Whose WhatsApp number this device sends from (picked on each phone / laptop), if chosen. */
+  sender: WaSender | null;
+  setSender: (id: string | null) => void;
+  /** Give leads to team members: lead id → person's name. */
+  assignOwners: (owners: Map<string, string>) => Promise<void>;
   /** settings + profile merged — what templates render with */
   ctx: Settings & Profile;
   openLeadId: string | null;
@@ -73,11 +80,16 @@ export function DataProvider({ children, account = null }: { children: ReactNode
 
   const templates = useMemo(() => migrateTemplates(storedTemplates), [storedTemplates]);
   const settings = useMemo(() => ({ ...DEFAULT_SETTINGS, ...(storedSettings ?? {}) }), [storedSettings]);
-  const ctx = useMemo(() => ({ ...settings, ...profile }), [settings, profile]);
+  // Kept per device, not synced: three people can share one login, each on their own phone.
+  const senderKey = `sampark-sender${account ? `-${account.email}` : ""}`;
+  const [senderId, setSenderId] = useState<string | null>(null);
+  useEffect(() => { try { setSenderId(localStorage.getItem(senderKey)); } catch { /* storage unavailable */ } }, [senderKey]);
+  const sender = useMemo(() => settings.senders.find((s) => s.id === senderId) ?? null, [settings.senders, senderId]);
+  const ctx = useMemo(() => ({ ...settings, ...profile, ...(sender ? { senderName: sender.name, senderPhone: sender.phone } : {}) }), [settings, profile, sender]);
 
   // Keep latest values for async callbacks.
-  const latest = useRef({ leads, templates, storedTemplates, settings, profile });
-  latest.current = { leads, templates, storedTemplates, settings, profile };
+  const latest = useRef({ leads, templates, storedTemplates, settings, profile, me: ctx.senderName });
+  latest.current = { leads, templates, storedTemplates, settings, profile, me: ctx.senderName };
 
   useEffect(() => {
     const local = loadProfile(profileKey);
@@ -128,11 +140,14 @@ export function DataProvider({ children, account = null }: { children: ReactNode
   /** Optimistically apply lead changes, then persist each. */
   const commitLeads = useCallback(async (changed: Lead[], removedIds: string[] = []) => {
     const map = new Map(changed.map((l) => [l.id, l]));
-    setLeads((prev) => {
+    const apply = (prev: Lead[]) => {
       const kept = prev.filter((l) => !removedIds.includes(l.id)).map((l) => map.get(l.id) ?? l);
       const added = changed.filter((l) => !prev.some((p) => p.id === l.id));
       return [...added, ...kept];
-    });
+    };
+    // Visible to the very next action too (save → send → log can happen before React re-renders).
+    latest.current = { ...latest.current, leads: apply(latest.current.leads) };
+    setLeads(apply);
     const b = backend();
     await Promise.all([...changed.map((l) => b.putLead(l)), ...removedIds.flatMap((id) => [b.deleteLead(id), b.deleteCard(id).catch(() => undefined)])]);
   }, []);
@@ -147,10 +162,20 @@ export function DataProvider({ children, account = null }: { children: ReactNode
   }, []);
 
   const store = useMemo<Store>(() => ({
-    ready, mode, account, status, leads, templates, settings, profile, ctx, openLeadId, followUpLeadId, openLead, openFollowUp,
+    ready, mode, account, status, leads, templates, settings, profile, sender, ctx, openLeadId, followUpLeadId, openLead, openFollowUp,
+
+    setSender(id) {
+      setSenderId(id);
+      try { if (id) localStorage.setItem(senderKey, id); else localStorage.removeItem(senderKey); } catch { /* storage unavailable */ }
+    },
+
+    async assignOwners(owners) {
+      const changed = latest.current.leads.filter((l) => owners.has(l.id) && l.owner !== owners.get(l.id)).map((l) => withEdits(l, { owner: owners.get(l.id) }));
+      try { await commitLeads(changed); } catch (e) { fail(e, "Could not split the list"); throw e; }
+    },
 
     async createLeads(inputs, opts) {
-      const res = buildLeads(inputs, latest.current.leads, { ...opts, owner: latest.current.profile.senderName });
+      const res = buildLeads(inputs, latest.current.leads, { ...opts, owner: latest.current.me });
       try {
         await commitLeads(res.created);
         await Promise.all(res.cards.map((c) => backend().putCard(c.id, c.image).catch(() => undefined)));
@@ -159,7 +184,7 @@ export function DataProvider({ children, account = null }: { children: ReactNode
         fail(e);
         throw e;
       }
-      return { created: res.created, duplicates: res.duplicates, invalid: res.invalid };
+      return { created: res.created, ids: res.ids, duplicates: res.duplicates, invalid: res.invalid };
     },
 
     async updateLead(id, patch) {
@@ -206,7 +231,7 @@ export function DataProvider({ children, account = null }: { children: ReactNode
     },
 
     async logFollowUp(ids, channel, opts) {
-      const by = latest.current.profile.senderName || undefined;
+      const by = latest.current.me || undefined;
       const changed = latest.current.leads.filter((l) => ids.includes(l.id)).map((l) => withFollowUp(l, channel, by, opts?.auto));
       try { await commitLeads(changed); } catch (e) { fail(e, "Could not log follow-up"); }
     },
@@ -291,7 +316,7 @@ export function DataProvider({ children, account = null }: { children: ReactNode
       }
       return { leads: incoming.length, templates: tCount };
     },
-  }), [profileKey, ready, mode, account, status, leads, templates, settings, profile, ctx, openLeadId, followUpLeadId, commitLeads, ensureEvents, fail]);
+  }), [profileKey, senderKey, sender, ready, mode, account, status, leads, templates, settings, profile, ctx, openLeadId, followUpLeadId, commitLeads, ensureEvents, fail]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

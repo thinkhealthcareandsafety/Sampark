@@ -5,6 +5,7 @@ import {
   Building2, CalendarDays, Check, Palette, Cloud, Copy, DatabaseBackup, Download, HardDrive, Heart, ScanLine, Save, Send, Upload, UserRound, X,
 } from "lucide-react";
 import { useData } from "@/components/data-provider";
+import { TeamSenders } from "@/components/team-senders";
 import { EventDetailsEditor } from "@/components/event-details";
 import { Button, Field, PageHeader } from "@/components/ui";
 import { copyText, saveFile } from "@/lib/files";
@@ -102,9 +103,11 @@ export default function PreferencesPage() {
       <div className="space-y-5">
         <Appearance />
 
+        <TeamSenders />
+
         <section className="tone-panel tone-sky rounded-[18px] p-5 sm:p-6 animate-slide-up">
           <h2 className="mb-1 flex items-center gap-2 font-bold"><UserRound className="tone-text size-4" /> You (the sender)</h2>
-          <p className="mb-4 text-sm text-slate-500">Saved on this device only — each rep signs their own messages. Leads you add are marked as yours.</p>
+          <p className="mb-4 text-sm text-slate-500">Used to sign messages when no team member is chosen above.</p>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Your name"><input className="field" value={me.senderName} onChange={setP("senderName")} placeholder="Rahul Desai" /></Field>
             <Field label="Your phone / WhatsApp"><input className="field" value={me.senderPhone} onChange={setP("senderPhone")} placeholder="+91 98xxxxxxxx" /></Field>

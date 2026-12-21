@@ -53,6 +53,8 @@ export function sanitizeInput(input: LeadInput): LeadInput {
 
 export interface BuildResult {
   created: Lead[];
+  /** Lead id for each input, in order: the new lead, or the one it duplicates (undefined for empty rows). */
+  ids: (string | undefined)[];
   cards: { id: string; image: string }[];
   duplicates: { input: LeadInput; existing: Pick<Lead, "id" | "name" | "company"> }[];
   invalid: number;
@@ -69,19 +71,20 @@ export function buildLeads(
     if (l.email) byEmail.set(emailKey(l.email), l);
     if (l.phone && phoneKey(l.phone)) byPhone.set(phoneKey(l.phone), l);
   }
-  const res: BuildResult = { created: [], cards: [], duplicates: [], invalid: 0 };
+  const res: BuildResult = { created: [], ids: [], cards: [], duplicates: [], invalid: 0 };
   const now = new Date().toISOString();
   const event = clean(opts.event, 120);
 
   for (const raw of inputs) {
     const input = sanitizeInput(raw);
-    if (!input.name && !input.email && !input.phone && !input.company) { res.invalid++; continue; }
+    if (!input.name && !input.email && !input.phone && !input.company) { res.invalid++; res.ids.push(undefined); continue; }
     const dup =
       (input.email && byEmail.get(emailKey(input.email))) ||
       (input.phone && phoneKey(input.phone) && byPhone.get(phoneKey(input.phone))) ||
       undefined;
     if (dup && opts.skipDuplicates !== false) {
       res.duplicates.push({ input, existing: { id: dup.id, name: dup.name, company: dup.company } });
+      res.ids.push(dup.id);
       continue;
     }
     const source = input.source ?? opts.source;
@@ -113,6 +116,7 @@ export function buildLeads(
     };
     if (input.cardImage) res.cards.push({ id, image: input.cardImage });
     res.created.push(lead);
+    res.ids.push(id);
     if (lead.email) byEmail.set(emailKey(lead.email), lead);
     if (lead.phone && phoneKey(lead.phone)) byPhone.set(phoneKey(lead.phone), lead);
   }
@@ -222,6 +226,11 @@ export function sanitizeSettings(prev: Settings, patch: Partial<Settings>): Sett
     }
     s.eventInfo = info;
   } else s.eventInfo = s.eventInfo ?? {};
+  if (Array.isArray(patch.senders)) {
+    s.senders = patch.senders
+      .map((x) => ({ id: str(x?.id, 40) || uid("snd_"), name: str(x?.name, 80) ?? "", phone: str(x?.phone, 40) ?? "" }))
+      .filter((x) => x.name && phoneKey(x.phone));
+  } else s.senders = s.senders ?? [];
   return s;
 }
 

@@ -126,6 +126,14 @@ export interface Settings {
   events: string[];
   /** Venue / date per event name, used by {{eventDetails}} in messages. */
   eventInfo: Record<string, EventInfo>;
+  /** Team members who send WhatsApp messages, each from their own number. */
+  senders: WaSender[];
+}
+
+export interface WaSender {
+  id: string;
+  name: string;
+  phone: string;
 }
 
 export interface EventInfo {
